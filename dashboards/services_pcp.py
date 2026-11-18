@@ -1,5 +1,5 @@
 from typing import Literal
-from analysis.models import PEDIDOS_ITENS
+from analysis.models import PEDIDOS_ITENS, PRODUTOS
 from .services_producao import get_relatorios_producao
 from django.db.models import F
 from utils.data_hora_atual import data_x_dias
@@ -10,7 +10,7 @@ import pandas as pd
 class DashBoardPcp():
     """Gera dashboard de PCP."""
 
-    def __init__(self, chave_familia_produto, local) -> None:
+    def __init__(self, chave_familia_produto, local, chave_grupo_produto=None) -> None:
         data_limite_futuro = data_x_dias(4, False)
 
         pedidos_estoque_negativo = PEDIDOS_ITENS.objects.values(
@@ -40,7 +40,7 @@ class DashBoardPcp():
         dt_a_embalar = pd.merge(dt_injetado_aberto, dt_embalado_aberto, 'left', 'PRODUTO').fillna(0)
         dt_a_embalar['A_EMBALAR'] = dt_a_embalar['INJETADO'] - dt_a_embalar['EMBALADO']
 
-        self.demanda = demanda_produtos(chave_familia_produto, local)
+        self.demanda = demanda_produtos(chave_familia_produto, local, chave_grupo_produto=chave_grupo_produto)
 
         if not dt_pedidos_estoque_negativo.empty:
             dt_pedidos_estoque_negativo = pd.merge(dt_pedidos_estoque_negativo, dt_a_embalar,
@@ -50,14 +50,18 @@ class DashBoardPcp():
 
 # TODO: get_relatorio_xxx ou filter django
 # TODO: levar em consideração o espaço fisico dos racks e porta pallets?
-def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'Em Maquina'] | None, chave_analysis_produto: int | None = None) -> list | None:
-    """Retorna a demanda a ser produzida com prioridades.
+# TODO: campo em produtos com demanda manual e porcentagem de aviso? com campo de observação?
+# TODO: levar em consideração na demanda os orçamentos perdidos por falta (contar os itens excluidos)
+def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'Em Maquina'] | None, chave_analysis_produto: int | None = None, chave_grupo_produto: int | None = None) -> list | None:
+    """Retorna a demanda a ser produzida com prioridades. Produtos de familia para vendas a demanda é calculada pelas
+    notas fiscais, produtos de familia que não são de vendas a demanda é calculada pelas entradas.
 
     Parametros:
     -----------
     :chave_familia_produto [int]: com a chave da familia de produtos a ser filtrada.
     :local [str | None]: com a local a pesquisar produtos 'Em Estoque' ou 'Em Maquina'. None para ignorar o local.
     :chave_analysis_produto [int | None, default None]: com a chave analysis para buscar produto especifico.
+    :chave_grupo_produto [int | None, default None]: com a chave analysis para buscar grupo de produto especifico.
 
     Retorno:
     --------
@@ -101,6 +105,182 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
 
     if chave_analysis_produto:
         filtro_produto = f"AND PRODUTOS.CPROD = {chave_analysis_produto}"
+
+    filtro_grupo_produto = ""
+    filtro_grupo_produto_mp = ""
+    if chave_grupo_produto:
+        filtro_grupo_produto = f"AND PRODUTOS.CHAVE_GRUPO = {chave_grupo_produto}"
+        filtro_grupo_produto_mp = f"AND MATERIAIS.CHAVE_GRUPO = {chave_grupo_produto}"
+
+    tabela_med = """
+        SELECT PRODUTOS.CODIGO,
+            PRODUTOS.CPROD,
+            EXTRACT(MONTH FROM NOTAS.DATA_EMISSAO) || '-' || EXTRACT(YEAR FROM NOTAS.DATA_EMISSAO) AS MES_ANO,
+            SUM(NOTAS_ITENS.QUANTIDADE) AS QUANTIDADE,
+            UNIDADES.UNIDADE
+        FROM COPLAS.UNIDADES,
+            COPLAS.CLIENTES,
+            COPLAS.NOTAS,
+            COPLAS.NOTAS_ITENS,
+            COPLAS.PRODUTOS
+        WHERE UNIDADES.CHAVE = PRODUTOS.CHAVE_UNIDADE
+            AND CLIENTES.CODCLI = NOTAS.CHAVE_CLIENTE
+            AND NOTAS.CHAVE = NOTAS_ITENS.CHAVE_NOTA
+            AND NOTAS_ITENS.CHAVE_PRODUTO = PRODUTOS.CPROD
+            AND NOTAS.VALOR_COMERCIAL = 'SIM'
+            AND NOTAS.ESPECIE = 'S'
+            AND PRODUTOS.CHAVE_FAMILIA = :chave_familia_produto
+            {filtro_grupo_produto}
+            AND PRODUTOS.FORA_DE_LINHA = 'NAO'
+            AND PRODUTOS.DESENVOLVIMENTO = 'NAO'
+            AND PRODUTOS.CODIGO NOT LIKE 'KIT %'
+            AND PRODUTOS.CODIGO NOT LIKE 'AMOSTRA%'
+            AND PRODUTOS.CODIGO NOT LIKE 'CHAVEIRO%'
+            AND PRODUTOS.CODIGO NOT LIKE 'MA500-35  - _M%'
+            AND PRODUTOS.CODIGO NOT LIKE 'MA500-35  - _,_%'
+            AND PRODUTOS.CODIGO NOT LIKE 'TRY-OUT'
+            AND PRODUTOS.CHAVE_GRUPO NOT IN (10819, 12217)
+            {filtro_produto}
+            {filtro_op}
+            AND NOTAS.DATA_EMISSAO >= TRUNC(SYSDATE, 'MM') - INTERVAL '12' MONTH
+            AND NOTAS.DATA_EMISSAO <= LAST_DAY(TRUNC(SYSDATE, 'MM') - INTERVAL '1' MONTH)
+        GROUP BY PRODUTOS.CODIGO,
+            PRODUTOS.CPROD,
+            EXTRACT(MONTH FROM NOTAS.DATA_EMISSAO) || '-' || EXTRACT(YEAR FROM NOTAS.DATA_EMISSAO),
+            UNIDADES.UNIDADE
+    """
+    tabela_med_mp = """
+        SELECT EXTRACT(MONTH FROM NOTAS.DATA_EMISSAO) || '-' || EXTRACT(YEAR FROM NOTAS.DATA_EMISSAO) AS MES_ANO,
+            PRODUTOS.CPROD,
+            PRODUTOS.CODIGO,
+            SUM(NOTAS_ITENS.QUANTIDADE) AS QUANTIDADE
+        FROM (
+                SELECT DISTINCT PRODUTOS.CPROD,
+                    MATERIAIS.CODIGO,
+                    PROCESSOS_MATERIAIS.QUANTIDADE
+                FROM COPLAS.PROCESSOS,
+                    COPLAS.PROCESSOS_MATERIAIS,
+                    COPLAS.PRODUTOS,
+                    COPLAS.PRODUTOS MATERIAIS
+                WHERE PROCESSOS.CHAVE = PROCESSOS_MATERIAIS.CHAVE_PROCESSO
+                    AND PROCESSOS.CHAVE_PRODUTO = PRODUTOS.CPROD
+                    AND PROCESSOS_MATERIAIS.CHAVE_MATERIAL = MATERIAIS.CPROD
+                    AND PROCESSOS.PADRAO = 'SIM'
+                    AND PROCESSOS.FORA_LINHA = 'NAO'
+                    AND PRODUTOS.FORA_DE_LINHA = 'NAO'
+                    AND PRODUTOS.DESENVOLVIMENTO = 'NAO'
+                    AND MATERIAIS.FORA_DE_LINHA = 'NAO'
+                    AND MATERIAIS.DESENVOLVIMENTO = 'NAO'
+                    AND MATERIAIS.CHAVE_FAMILIA = :chave_familia_produto
+                    {filtro_grupo_produto_mp}
+                    AND PRODUTOS.CODIGO NOT LIKE '%AMOSTRA%'
+                    AND PRODUTOS.CODIGO NOT LIKE 'ZKIT%'
+                    AND PRODUTOS.CODIGO NOT LIKE 'KIT%'
+            ) PRODUTOS,
+            COPLAS.NOTAS,
+            COPLAS.NOTAS_ITENS
+        WHERE NOTAS.CHAVE = NOTAS_ITENS.CHAVE_NOTA
+            AND NOTAS_ITENS.CHAVE_PRODUTO = PRODUTOS.CPROD
+            AND NOTAS.VALOR_COMERCIAL = 'SIM'
+            AND NOTAS.ESPECIE = 'S'
+            AND NOTAS.DATA_EMISSAO >= TRUNC(SYSDATE, 'MM') - INTERVAL '12' MONTH
+            AND NOTAS.DATA_EMISSAO <= LAST_DAY(TRUNC(SYSDATE, 'MM') - INTERVAL '1' MONTH)
+        GROUP BY PRODUTOS.CPROD,
+            PRODUTOS.CODIGO,
+            EXTRACT(MONTH FROM NOTAS.DATA_EMISSAO) || '-' || EXTRACT(YEAR FROM NOTAS.DATA_EMISSAO)
+    """
+
+    # Familias que a mediana é pela entrada e não faturamento
+    if chave_familia_produto == 7823:
+        tabela_med = """
+            SELECT PRODUTOS.CODIGO,
+                PRODUTOS.CPROD,
+                EXTRACT(
+                    MONTH
+                    FROM ENTRADAS.DATA_EMISSAO
+                ) || '-' || EXTRACT(
+                    YEAR
+                    FROM ENTRADAS.DATA_EMISSAO
+                ) AS MES_ANO,
+                SUM(ENTRADAS_ITENS.QUANTIDADE) AS QUANTIDADE,
+                UNIDADES.UNIDADE
+            FROM COPLAS.UNIDADES,
+                COPLAS.ENTRADAS,
+                COPLAS.ENTRADAS_ITENS,
+                COPLAS.PRODUTOS
+            WHERE UNIDADES.CHAVE = PRODUTOS.CHAVE_UNIDADE
+                AND ENTRADAS.CHAVE = ENTRADAS_ITENS.CHAVE_ENTRADA
+                AND ENTRADAS_ITENS.CHAVE_PRODUTO = PRODUTOS.CPROD
+                AND PRODUTOS.CHAVE_FAMILIA = :chave_familia_produto
+                {filtro_grupo_produto}
+                AND PRODUTOS.FORA_DE_LINHA = 'NAO'
+                AND PRODUTOS.DESENVOLVIMENTO = 'NAO'
+                {filtro_produto}
+                {filtro_op}
+                AND ENTRADAS.DATA_EMISSAO >= TRUNC(SYSDATE, 'MM') - INTERVAL '12' MONTH
+                AND ENTRADAS.DATA_EMISSAO <= LAST_DAY(TRUNC(SYSDATE, 'MM') - INTERVAL '1' MONTH)
+            GROUP BY PRODUTOS.CODIGO,
+                PRODUTOS.CPROD,
+                EXTRACT(
+                    MONTH
+                    FROM ENTRADAS.DATA_EMISSAO
+                ) || '-' || EXTRACT(
+                    YEAR
+                    FROM ENTRADAS.DATA_EMISSAO
+                ),
+                UNIDADES.UNIDADE
+        """
+        tabela_med_mp = """
+            SELECT EXTRACT(
+                    MONTH
+                    FROM ENTRADAS.DATA_EMISSAO
+                ) || '-' || EXTRACT(
+                    YEAR
+                    FROM ENTRADAS.DATA_EMISSAO
+                ) AS MES_ANO,
+                PRODUTOS.CPROD,
+                PRODUTOS.CODIGO,
+                SUM(ENTRADAS_ITENS.QUANTIDADE) AS QUANTIDADE
+            FROM (
+                    SELECT DISTINCT PRODUTOS.CPROD,
+                        MATERIAIS.CODIGO,
+                        PROCESSOS_MATERIAIS.QUANTIDADE
+                    FROM COPLAS.PROCESSOS,
+                        COPLAS.PROCESSOS_MATERIAIS,
+                        COPLAS.PRODUTOS,
+                        COPLAS.PRODUTOS MATERIAIS
+                    WHERE PROCESSOS.CHAVE = PROCESSOS_MATERIAIS.CHAVE_PROCESSO
+                        AND PROCESSOS.CHAVE_PRODUTO = PRODUTOS.CPROD
+                        AND PROCESSOS_MATERIAIS.CHAVE_MATERIAL = MATERIAIS.CPROD
+                        AND PROCESSOS.PADRAO = 'SIM'
+                        AND PROCESSOS.FORA_LINHA = 'NAO'
+                        AND PRODUTOS.FORA_DE_LINHA = 'NAO'
+                        AND PRODUTOS.DESENVOLVIMENTO = 'NAO'
+                        AND MATERIAIS.FORA_DE_LINHA = 'NAO'
+                        AND MATERIAIS.DESENVOLVIMENTO = 'NAO'
+                        AND MATERIAIS.CHAVE_FAMILIA = :chave_familia_produto
+                        {filtro_grupo_produto_mp}
+                ) PRODUTOS,
+                COPLAS.ENTRADAS,
+                COPLAS.ENTRADAS_ITENS
+            WHERE ENTRADAS.CHAVE = ENTRADAS_ITENS.CHAVE_ENTRADA
+                AND ENTRADAS_ITENS.CHAVE_PRODUTO = PRODUTOS.CPROD
+                AND ENTRADAS.DATA_EMISSAO >= TRUNC(SYSDATE, 'MM') - INTERVAL '12' MONTH
+                AND ENTRADAS.DATA_EMISSAO <= LAST_DAY(TRUNC(SYSDATE, 'MM') - INTERVAL '1' MONTH)
+            GROUP BY PRODUTOS.CPROD,
+                PRODUTOS.CODIGO,
+                EXTRACT(
+                    MONTH
+                    FROM ENTRADAS.DATA_EMISSAO
+                ) || '-' || EXTRACT(
+                    YEAR
+                    FROM ENTRADAS.DATA_EMISSAO
+                )
+        """
+
+    tabela_med = tabela_med.format(filtro_produto=filtro_produto, filtro_op=filtro_op,
+                                   filtro_grupo_produto=filtro_grupo_produto)
+    tabela_med_mp = tabela_med_mp.format(filtro_grupo_produto_mp=filtro_grupo_produto_mp)
 
     sql = """
         SELECT DISTINCT CASE
@@ -264,6 +444,7 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
                             AND PRODUTOS.CPROD = PEDIDOS.CHAVE_PRODUTO(+)
                             AND PRODUTOS.CHAVE_UNIDADE = UNIDADES.CHAVE
                             AND PRODUTOS.CHAVE_FAMILIA = :chave_familia_produto
+                            {filtro_grupo_produto}
                             AND PRODUTOS.FORA_DE_LINHA = 'NAO'
                             AND PRODUTOS.DESENVOLVIMENTO = 'NAO'
                             AND PRODUTOS.CODIGO NOT LIKE 'KIT %'
@@ -277,40 +458,7 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
                             {filtro_op}
                     ) PERIODO,
                     (
-                        SELECT PRODUTOS.CODIGO,
-                            PRODUTOS.CPROD,
-                            EXTRACT(MONTH FROM NOTAS.DATA_EMISSAO) || '-' || EXTRACT(YEAR FROM NOTAS.DATA_EMISSAO) AS MES_ANO,
-                            SUM(NOTAS_ITENS.QUANTIDADE) AS QUANTIDADE,
-                            UNIDADES.UNIDADE
-                        FROM COPLAS.UNIDADES,
-                            COPLAS.CLIENTES,
-                            COPLAS.NOTAS,
-                            COPLAS.NOTAS_ITENS,
-                            COPLAS.PRODUTOS
-                        WHERE UNIDADES.CHAVE = PRODUTOS.CHAVE_UNIDADE
-                            AND CLIENTES.CODCLI = NOTAS.CHAVE_CLIENTE
-                            AND NOTAS.CHAVE = NOTAS_ITENS.CHAVE_NOTA
-                            AND NOTAS_ITENS.CHAVE_PRODUTO = PRODUTOS.CPROD
-                            AND NOTAS.VALOR_COMERCIAL = 'SIM'
-                            AND NOTAS.ESPECIE = 'S'
-                            AND PRODUTOS.CHAVE_FAMILIA = :chave_familia_produto
-                            AND PRODUTOS.FORA_DE_LINHA = 'NAO'
-                            AND PRODUTOS.DESENVOLVIMENTO = 'NAO'
-                            AND PRODUTOS.CODIGO NOT LIKE 'KIT %'
-                            AND PRODUTOS.CODIGO NOT LIKE 'AMOSTRA%'
-                            AND PRODUTOS.CODIGO NOT LIKE 'CHAVEIRO%'
-                            AND PRODUTOS.CODIGO NOT LIKE 'MA500-35  - _M%'
-                            AND PRODUTOS.CODIGO NOT LIKE 'MA500-35  - _,_%'
-                            AND PRODUTOS.CODIGO NOT LIKE 'TRY-OUT'
-                            AND PRODUTOS.CHAVE_GRUPO NOT IN (10819, 12217)
-                            {filtro_produto}
-                            {filtro_op}
-                            AND NOTAS.DATA_EMISSAO >= TRUNC(SYSDATE, 'MM') - INTERVAL '12' MONTH
-                            AND NOTAS.DATA_EMISSAO <= LAST_DAY(TRUNC(SYSDATE, 'MM') - INTERVAL '1' MONTH)
-                        GROUP BY PRODUTOS.CODIGO,
-                            PRODUTOS.CPROD,
-                            EXTRACT(MONTH FROM NOTAS.DATA_EMISSAO) || '-' || EXTRACT(YEAR FROM NOTAS.DATA_EMISSAO),
-                            UNIDADES.UNIDADE
+                        {tabela_med}
                     ) MED
                 WHERE PERIODO.CODIGO = MED.CODIGO(+)
                     AND PERIODO.MES_ANO = MED.MES_ANO(+)
@@ -388,49 +536,14 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
                                             AND MATERIAIS.FORA_DE_LINHA = 'NAO'
                                             AND MATERIAIS.DESENVOLVIMENTO = 'NAO'
                                             AND MATERIAIS.CHAVE_FAMILIA = :chave_familia_produto
+                                            {filtro_grupo_produto_mp}
                                             AND PRODUTOS.CODIGO NOT LIKE '%AMOSTRA%'
                                             AND PRODUTOS.CODIGO NOT LIKE 'ZKIT%'
                                             AND PRODUTOS.CODIGO NOT LIKE 'KIT%'
                                     ) PRODUTOS
                             ) PERIODO,
                             (
-                                SELECT EXTRACT(MONTH FROM NOTAS.DATA_EMISSAO) || '-' || EXTRACT(YEAR FROM NOTAS.DATA_EMISSAO) AS MES_ANO,
-                                    PRODUTOS.CPROD,
-                                    PRODUTOS.CODIGO,
-                                    SUM(NOTAS_ITENS.QUANTIDADE) AS QUANTIDADE
-                                FROM (
-                                        SELECT DISTINCT PRODUTOS.CPROD,
-                                            MATERIAIS.CODIGO,
-                                            PROCESSOS_MATERIAIS.QUANTIDADE
-                                        FROM COPLAS.PROCESSOS,
-                                            COPLAS.PROCESSOS_MATERIAIS,
-                                            COPLAS.PRODUTOS,
-                                            COPLAS.PRODUTOS MATERIAIS
-                                        WHERE PROCESSOS.CHAVE = PROCESSOS_MATERIAIS.CHAVE_PROCESSO
-                                            AND PROCESSOS.CHAVE_PRODUTO = PRODUTOS.CPROD
-                                            AND PROCESSOS_MATERIAIS.CHAVE_MATERIAL = MATERIAIS.CPROD
-                                            AND PROCESSOS.PADRAO = 'SIM'
-                                            AND PROCESSOS.FORA_LINHA = 'NAO'
-                                            AND PRODUTOS.FORA_DE_LINHA = 'NAO'
-                                            AND PRODUTOS.DESENVOLVIMENTO = 'NAO'
-                                            AND MATERIAIS.FORA_DE_LINHA = 'NAO'
-                                            AND MATERIAIS.DESENVOLVIMENTO = 'NAO'
-                                            AND MATERIAIS.CHAVE_FAMILIA = :chave_familia_produto
-                                            AND PRODUTOS.CODIGO NOT LIKE '%AMOSTRA%'
-                                            AND PRODUTOS.CODIGO NOT LIKE 'ZKIT%'
-                                            AND PRODUTOS.CODIGO NOT LIKE 'KIT%'
-                                    ) PRODUTOS,
-                                    COPLAS.NOTAS,
-                                    COPLAS.NOTAS_ITENS
-                                WHERE NOTAS.CHAVE = NOTAS_ITENS.CHAVE_NOTA
-                                    AND NOTAS_ITENS.CHAVE_PRODUTO = PRODUTOS.CPROD
-                                    AND NOTAS.VALOR_COMERCIAL = 'SIM'
-                                    AND NOTAS.ESPECIE = 'S'
-                                    AND NOTAS.DATA_EMISSAO >= TRUNC(SYSDATE, 'MM') - INTERVAL '12' MONTH
-                                    AND NOTAS.DATA_EMISSAO <= LAST_DAY(TRUNC(SYSDATE, 'MM') - INTERVAL '1' MONTH)
-                                GROUP BY PRODUTOS.CPROD,
-                                    PRODUTOS.CODIGO,
-                                    EXTRACT(MONTH FROM NOTAS.DATA_EMISSAO) || '-' || EXTRACT(YEAR FROM NOTAS.DATA_EMISSAO)
+                                {tabela_med_mp}
                             ) MED
                         WHERE PERIODO.CODIGO = MED.CODIGO(+)
                             AND PERIODO.CPROD = MED.CPROD(+)
@@ -447,7 +560,9 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
         {order_by}
     """
 
-    sql = sql.format(filtro_op=filtro_op, order_by=order_by, filtro_produto=filtro_produto)
+    sql = sql.format(filtro_op=filtro_op, order_by=order_by, filtro_produto=filtro_produto,
+                     tabela_med=tabela_med, tabela_med_mp=tabela_med_mp, filtro_grupo_produto=filtro_grupo_produto,
+                     filtro_grupo_produto_mp=filtro_grupo_produto_mp)
 
     resultado = executar_oracle(sql, exportar_cabecalho=True, chave_familia_produto=chave_familia_produto)
 
@@ -458,16 +573,17 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
 
 
 # TODO: get_relatorio_xxx ou filter django
-def quantidade_produto_12_meses(chave_analysis_produto: int) -> list | None:
-    """Retorna a quantidade vendida do produto nos ultimos 12 meses mes a mes.
+def quantidade_produto_12_meses(produto: PRODUTOS) -> list | None:
+    """Retorna a quantidade vendida/entrada do produto nos ultimos 12 meses mes a mes.
 
     Parametros:
     -----------
-    :chave_analysis_produto [int]: com a chave analysis para buscar produto especifico.
+    :produto [PRODUTOS]: com o produto analysis.
 
     Retorno:
     --------
-    :list[dict]: com a quantidade vendida do produto."""
+    :list[dict]: com a quantidade vendida/entrada do produto."""
+    chave_analysis_produto = produto.CPROD
     sql = """
         SELECT PERIODO.ANO_MES,
             COALESCE(MED.QUANTIDADE, 0) AS QUANTIDADE
@@ -505,6 +621,44 @@ def quantidade_produto_12_meses(chave_analysis_produto: int) -> list | None:
         WHERE PERIODO.ANO_MES = MED.ANO_MES(+)
         ORDER BY PERIODO.ANO_MES
     """
+
+    # Familias que é pela entrada e não faturamento
+    if produto.CHAVE_FAMILIA.CHAVE == 7823:  # type:ignore
+        sql = """
+            SELECT PERIODO.ANO_MES,
+                COALESCE(MED.QUANTIDADE, 0) AS QUANTIDADE
+            FROM (
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-12' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-11' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-10' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-9' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-8' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-7' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-6' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-5' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-4' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-3' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-2' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL UNION ALL
+                    SELECT TO_CHAR(TRUNC(SYSDATE, 'MM') + INTERVAL '-1' MONTH, 'YYYY-MM') AS ANO_MES FROM DUAL
+                ) PERIODO,
+                (
+                    SELECT PRODUTOS.CODIGO,
+                        TO_CHAR(ENTRADAS.DATA_EMISSAO, 'YYYY-MM') AS ANO_MES,
+                        SUM(ENTRADAS_ITENS.QUANTIDADE) AS QUANTIDADE
+                    FROM COPLAS.ENTRADAS,
+                        COPLAS.ENTRADAS_ITENS,
+                        COPLAS.PRODUTOS
+                    WHERE ENTRADAS.CHAVE = ENTRADAS_ITENS.CHAVE_ENTRADA
+                        AND ENTRADAS_ITENS.CHAVE_PRODUTO = PRODUTOS.CPROD
+                        AND PRODUTOS.CPROD = :chave_analysis_produto
+                        AND ENTRADAS.DATA_EMISSAO >= TRUNC(SYSDATE, 'MM') - INTERVAL '12' MONTH
+                        AND ENTRADAS.DATA_EMISSAO <= LAST_DAY(TRUNC(SYSDATE, 'MM') - INTERVAL '1' MONTH)
+                    GROUP BY PRODUTOS.CODIGO,
+                        TO_CHAR(ENTRADAS.DATA_EMISSAO, 'YYYY-MM')
+                ) MED
+            WHERE PERIODO.ANO_MES = MED.ANO_MES(+)
+            ORDER BY PERIODO.ANO_MES
+        """
 
     resultado = executar_oracle(sql, exportar_cabecalho=True, chave_analysis_produto=chave_analysis_produto)
 

@@ -1259,9 +1259,12 @@ def pcp(request):
         formulario = FormDashboardPcp(request.GET)
         if formulario.is_valid():
             familia_produto = formulario.cleaned_data.get('familia_produto')
+            grupo_produto = formulario.cleaned_data.get('grupo_produto')
             local = formulario.cleaned_data.get('local')
 
-            dados = DashBoardPcp(familia_produto.CHAVE, local)  # type:ignore
+            chave_grupo_produto = grupo_produto.CHAVE if grupo_produto else None
+
+            dados = DashBoardPcp(familia_produto.CHAVE, local, chave_grupo_produto)  # type:ignore
 
             contexto.update({'dados': dados, 'local': local})
 
@@ -1279,11 +1282,12 @@ def produto(request, chave_analysis: int):
     """
     produto = get_object_or_404(PRODUTOS, CPROD=chave_analysis)
 
-    processo = produto.processos.filter(PADRAO='SIM').first()  # type:ignore
-    operacao = processo.processos_operacoes.filter(CHAVE_SETOR=3).first()
     horas_por_unidade = 0
-    if operacao:
-        horas_por_unidade = 1 / operacao.PECAS_MINUTO / 60
+    processo = produto.processos.filter(PADRAO='SIM').first()  # type:ignore
+    if processo:
+        operacao = processo.processos_operacoes.filter(CHAVE_SETOR=3).first()
+        if operacao:
+            horas_por_unidade = 1 / operacao.PECAS_MINUTO / 60
 
     titulo_pagina = f'Dashboard {produto.CODIGO}'
 
@@ -1294,15 +1298,19 @@ def produto(request, chave_analysis: int):
     demanda = demanda[0] if demanda else {}
 
     # Grafico faturado mes a mes
-    mes_a_mes = quantidade_produto_12_meses(produto.CPROD)
+    mes_a_mes = quantidade_produto_12_meses(produto)
     dt_mes_a_mes = pd.DataFrame(mes_a_mes)
     total_faturado = 0
     if not dt_mes_a_mes.empty:
         total_faturado = dt_mes_a_mes['QUANTIDADE'].sum()
         dt_mes_a_mes['DEMANDA'] = demanda['QUANTIDADE_MEDIANA']  # type:ignore
 
+        # Familias que é pela entrada e não faturamento
+        origem = 'Fataurado'
+        if produto.CHAVE_FAMILIA.CHAVE == 7823:  # type:ignore
+            origem = 'Entrada'
         grafico_mes_a_mes = px.bar(dt_mes_a_mes, x='ANO_MES', y='QUANTIDADE',
-                                   title=f'{produto.CODIGO} Quantidade Faturada Ultimos 12 Meses',
+                                   title=f'{produto.CODIGO} Quantidade {origem} Ultimos 12 Meses',
                                    text_auto=True, hover_name='ANO_MES',
                                    width=1100, hover_data={'ANO_MES': False, 'QUANTIDADE': ':,.3f', })
 
@@ -1349,6 +1357,6 @@ def produto(request, chave_analysis: int):
     data_fim = hoje()
 
     contexto.update({'demanda': demanda, 'total_faturado': total_faturado,  # 'total_perdido': total_perdido,
-                     'data_inicio': data_inicio, 'data_fim': data_fim, })
+                     'data_inicio': data_inicio, 'data_fim': data_fim, 'origem': origem, })
 
     return render(request, 'dashboards/pages/produto.html', contexto)

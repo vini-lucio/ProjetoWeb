@@ -54,7 +54,7 @@
                                 <p class="fonte-cinza" style="background-color: var({% if demanda.STATUS == '0 NEGATIVO URGENTE ENTRAR EM MAQUINA' %}--roxo-rentabilidade{% elif demanda.STATUS == '1 URGENTE ENTRAR EM MAQUINA' %}--vermelho-rentabilidade{% elif demanda.STATUS == '2 ENTRAR EM MAQUINA' %}--amarelo-rentabilidade-2{% elif demanda.ESTOQUE_DISPONIVEL > demanda.QUANTIDADE_MEDIANA %}--roxo-rentabilidade-2{% else %}--verde-rentabilidade{% endif %});">{{ demanda.DEMANDA_DISPONIVEL | floatformat:2 }}%</p>
                             </div>
                             <div>
-                                <p class="fonte-verde">A Produzir</p>
+                                <p class="fonte-verde">Faltam</p>
                                 <p>{{ demanda.A_PRODUZIR | floatformat:3 }} {{ demanda.UNIDADE }}{% if demanda.HORAS_UTEIS_PRODUCAO %}({{ demanda.HORAS_UTEIS_PRODUCAO | floatformat:1 }} horas){% endif %}</p>
                             </div>
                             {% if horas_por_unidade %}
@@ -90,7 +90,7 @@
 
                         <div class="grid centralizar">
                             <div>
-                                <p class="fonte-verde">Total Faturado 12 Meses</p>
+                                <p class="fonte-verde">Total {{ origem }} 12 Meses</p>
                                 <p>{{ total_faturado | floatformat:3 }} {{ demanda.UNIDADE }}</p>
                             </div>
                             {% comment %} <div>

@@ -12,6 +12,7 @@ from datetime import date, timedelta
 class FormDashboardPcp(forms.Form):
     familias_produtos = FAMILIA_PRODUTOS.objects.all().order_by('FAMILIA')
     familia_padrao = familias_produtos.filter(CHAVE=7766).first()
+    grupos_produtos = GRUPO_PRODUTOS.objects.filter(CHAVE=8269).order_by('GRUPO')
 
     locais = {
         'Em Estoque': 'Em Estoque',
@@ -19,6 +20,7 @@ class FormDashboardPcp(forms.Form):
     }
 
     familia_produto = forms.ModelChoiceField(familias_produtos, label="Familia", initial=familia_padrao)
+    grupo_produto = forms.ModelChoiceField(grupos_produtos, label="Grupo", required=False)
     local = forms.ChoiceField(label="Local", choices=locais, initial='Em Estoque')  # type: ignore
 
 
