@@ -2819,8 +2819,9 @@ def migrar_produtos():
         'familia': ('CHAVE_FAMILIA', ('chave_analysis', 'CHAVE')),
     }
 
+    # Familias de produtos vendidos e grupos de produtos polimeros e embalagens
     origem = PRODUTOS.objects.filter(Q(CHAVE_FAMILIA__CHAVE__in=(
-        7766, 7767, 8378, 12441, 12819)) | Q(CHAVE_GRUPO=8273)).all()
+        7766, 7767, 8378, 12441, 12819)) | Q(CHAVE_GRUPO__in=(8273, 8269))).all()
     if origem:
         destino = Produtos.objects
         unidade = Unidades.objects

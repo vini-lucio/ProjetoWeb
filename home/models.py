@@ -5,7 +5,7 @@ from django.db import models
 from django.utils.text import slugify
 from utils.imagens import redimensionar_imagem
 from django_summernote.models import AbstractAttachment
-from django.db.models import Q, Max, Sum
+from django.db.models import Q, Max, Sum, F
 from utils.base_models import BaseLogModel
 from utils.converter import (converter_data_django_para_str_ddmmyyyy, converter_data_django_para_dia_semana,
                              somente_digitos, somente_letras_digitos)
@@ -879,6 +879,31 @@ class Produtos(BaseLogModel):
                 name='produtos_check_prioridade',
                 violation_error_message="Prioridade precisa ser maior ou igual a 0"
             ),
+            models.CheckConstraint(
+                check=Q(estoque_maximo__gte=0),
+                name='produtos_check_estoque_maximo',
+                violation_error_message="Estoque Maximo precisa ser maior ou igual a 0"
+            ),
+            models.CheckConstraint(
+                check=Q(estoque_baixo_percentual__gte=0),
+                name='produtos_check_estoque_baixo_percentual_0',
+                violation_error_message="Estoque Baixo Percentual precisa ser maior ou igual a 0"
+            ),
+            models.CheckConstraint(
+                check=Q(estoque_baixo_percentual__lte=100),
+                name='produtos_check_estoque_baixo_percentual_100',
+                violation_error_message="Estoque Baixo Percentual precisa ser menor ou igual a 100"
+            ),
+            models.CheckConstraint(
+                check=Q(estoque_critico_percentual__gte=0),
+                name='produtos_check_estoque_critico_percentual_0',
+                violation_error_message="Estoque Critico Percentual precisa ser maior ou igual a 0"
+            ),
+            models.CheckConstraint(
+                check=Q(estoque_critico_percentual__lte=100),
+                name='produtos_check_estoque_critico_percentual_100',
+                violation_error_message="Estoque Critico Percentual precisa ser menor ou igual a 100"
+            ),
         ]
 
     tipos_embalagem = {
@@ -926,6 +951,13 @@ class Produtos(BaseLogModel):
     tipo = models.ForeignKey(ProdutosTipos, verbose_name="Tipo", on_delete=models.PROTECT, related_name="%(class)s")
     familia = models.ForeignKey(ProdutosFamilias, verbose_name="Familia", on_delete=models.PROTECT,
                                 related_name="%(class)s", null=True, blank=True)
+    estoque_maximo = models.DecimalField("Estoque Maximo", max_digits=15, decimal_places=4, default=0,  # type:ignore
+                                         help_text="Substitui o padrão da demanda mediana no Dashboard PCP")
+    estoque_baixo_percentual = models.DecimalField("Estoque Baixo %", max_digits=5, decimal_places=2, default=0,  # type:ignore
+                                                   help_text="Substitui o padrão de 50% da demanda mediana no Dashboard PCP")
+    estoque_critico_percentual = models.DecimalField("Estoque Critico %", max_digits=5, decimal_places=2, default=0,  # type:ignore
+                                                     help_text="Substitui o padrão de 10% da demanda mediana no Dashboard PCP")
+    observacoes_estoque = models.CharField("Observações Estoque", max_length=100, null=True, blank=True)
     chave_migracao = models.IntegerField("Chave Migração", null=True, blank=True)
 
     @property

@@ -360,7 +360,8 @@ class ProdutosAdmin(BaseModelAdminRedRequiredLog):
         }),
         ('Estoque', {
             "fields": (
-                'prioridade',
+                'prioridade', 'estoque_maximo', 'estoque_baixo_percentual', 'estoque_critico_percentual',
+                'observacoes_estoque',
             ),
         }),
         ('Logs', {

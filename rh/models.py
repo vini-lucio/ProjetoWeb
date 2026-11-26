@@ -966,6 +966,7 @@ class Ferias(BaseLogModel):
         return f'{self.funcionario} - Férias: {self.periodo_descanso_inicio_as_ddmmyyyy} - {self.periodo_descanso_fim_as_ddmmyyyy}'
 
 
+# TODO: view não deixa mudar!!! aumentar campo observação para 500 caracteres e aumentar o campo na visuzlição do admin (igual ferias)
 class Salarios(BaseLogModel):
     class Meta:
         verbose_name = 'Salario'

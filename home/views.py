@@ -324,7 +324,6 @@ def assistente_cadastro(request):
 
             claude_api = anthropic.Anthropic(api_key=settings.CHAVE_API_CLAUDE)
 
-            # TODO: incluir busca de contatos de compras
             menssagem_api_claude = claude_api.messages.create(
                 model="claude-haiku-5-5",
                 max_tokens=10000,
@@ -377,6 +376,10 @@ def assistente_cadastro(request):
                             Verifique se a empresa é uma SPE e identifique, quando possível: empreendimento relacionado, construtora responsável, incorporadora responsável, holding ou controladora, grupo econômico, empresa que provavelmente realiza ou centraliza compras.
 
                             Considere como evidências: participação societária, administradores em comum, registros de incorporação, documentos oficiais, sites institucionais, materiais do empreendimento, notícias confiáveis, domínio de e-mail e canais corporativos.
+                         
+                            ### 3. Contatos comerciais
+
+                            Procure contatos profissionais públicos de compradores ou areas relacionadas a compras.
 
                             ## FORMATO OBRIGATÓRIO DA RESPOSTA
 
@@ -385,8 +388,19 @@ def assistente_cadastro(request):
                             - É uma SPE? Sim / Não / Provavelmente / Não confirmado
                             - Empresa responsável:
                             - CNPJ da empresa responsável:
+                         
+                            ## 2. Contatos da empresa
 
-                            ## 2. Resumo executivo
+                            - Telefone principal:
+                            - Telefone alternativo:
+                            - E-mail geral:
+                            - E-mail comercial:
+                            - E-mail de compras ou suprimentos:
+                            - Site oficial:
+                            - LinkedIn:
+                            - Outros canais:
+
+                            ## 3. Resumo executivo
 
                             Finalize em até oito linhas informando:
 

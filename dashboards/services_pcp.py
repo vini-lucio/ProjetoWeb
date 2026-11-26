@@ -1,10 +1,12 @@
 from typing import Literal
 from analysis.models import PEDIDOS_ITENS, PRODUTOS
+from home.models import Produtos
 from .services_producao import get_relatorios_producao
 from django.db.models import F
 from utils.data_hora_atual import data_x_dias
 from utils.oracle.conectar import executar_oracle
 import pandas as pd
+import numpy as np
 
 
 class DashBoardPcp():
@@ -316,10 +318,11 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
                 WHEN QUANTIDADE_MEDIANA_SEM_0 + COALESCE(PP_MP_PROCESSO, 0) < ESTOQUE_DISPONIVEL THEN 0
                 ELSE QUANTIDADE_MEDIANA_SEM_0 - ESTOQUE_DISPONIVEL + COALESCE(PP_MP_PROCESSO, 0)
             END A_PRODUZIR,
+            COALESCE(HORAS_PRODUCAO, 0) AS HORAS_PRODUCAO,
             CASE
                 WHEN QUANTIDADE_MEDIANA_SEM_0 + COALESCE(PP_MP_PROCESSO, 0) < ESTOQUE_DISPONIVEL THEN 0
                 ELSE QUANTIDADE_MEDIANA_SEM_0 - ESTOQUE_DISPONIVEL + COALESCE(PP_MP_PROCESSO, 0)
-            END * HORAS_PRODUCAO AS HORAS_UTEIS_PRODUCAO,
+            END * COALESCE(HORAS_PRODUCAO, 0) AS HORAS_UTEIS_PRODUCAO,
             NUMERO_MODULOS,
             CASE
                 WHEN ESTOQUE_DISPONIVEL < 0 THEN '0 NEGATIVO URGENTE ENTRAR EM MAQUINA'
@@ -565,6 +568,46 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
                      filtro_grupo_produto_mp=filtro_grupo_produto_mp)
 
     resultado = executar_oracle(sql, exportar_cabecalho=True, chave_familia_produto=chave_familia_produto)
+
+    # Calculo de demanda quando definido maxima
+    dt_demanda_padrao = pd.DataFrame(resultado)
+
+    produtos = Produtos.objects.values(
+        CPROD=F('chave_analysis'), ESTOQUE_MAXIMO=F('estoque_maximo'),
+        ESTOQUE_BAIXO_PERCENTUAL=F('estoque_baixo_percentual'),
+        ESTOQUE_CRITICO_PERCENTUAL=F('estoque_critico_percentual')
+    )
+    if chave_analysis_produto:
+        produtos = produtos.filter(chave_analysis=chave_analysis_produto)
+    dt_produtos = pd.DataFrame(produtos).apply(pd.to_numeric)
+
+    dt_demanda = pd.merge(dt_demanda_padrao, dt_produtos, 'left', 'CPROD')
+
+    demanda_considerar = np.where(dt_demanda['ESTOQUE_MAXIMO'] > 0, dt_demanda['ESTOQUE_MAXIMO'],
+                                  dt_demanda['QUANTIDADE_MEDIANA'])
+    estoque_baixo_considerar = np.where(dt_demanda['ESTOQUE_BAIXO_PERCENTUAL'] > 0,
+                                        dt_demanda['ESTOQUE_BAIXO_PERCENTUAL'], 50)
+    estoque_critico_considerar = np.where(dt_demanda['ESTOQUE_CRITICO_PERCENTUAL'] > 0,
+                                          dt_demanda['ESTOQUE_CRITICO_PERCENTUAL'], 10)
+
+    dt_demanda['DEMANDA_MAXIMA_DISPONIVEL'] = np.select(
+        condlist=[(demanda_considerar == 0) & (dt_demanda['ESTOQUE_DISPONIVEL'] < 0),
+                  (demanda_considerar == 0) & (dt_demanda['ESTOQUE_DISPONIVEL'] >= 0)],
+        choicelist=[0, 100],
+        default=dt_demanda['ESTOQUE_DISPONIVEL'] / demanda_considerar * 100
+    )
+    dt_demanda['A_PRODUZIR_MAXIMO'] = np.where(dt_demanda['ESTOQUE_DISPONIVEL'] > dt_demanda['ESTOQUE_MAXIMO'], 0,
+                                               dt_demanda['ESTOQUE_MAXIMO'] - dt_demanda['ESTOQUE_DISPONIVEL'])
+    dt_demanda['HORAS_UTEIS_PRODUCAO_MAXIMA'] = dt_demanda['A_PRODUZIR_MAXIMO'] * dt_demanda['HORAS_PRODUCAO']
+    dt_demanda['STATUS_MAXIMO'] = np.select(
+        condlist=[dt_demanda['ESTOQUE_DISPONIVEL'] < 0,
+                  dt_demanda['DEMANDA_MAXIMA_DISPONIVEL'] <= estoque_critico_considerar,
+                  dt_demanda['DEMANDA_MAXIMA_DISPONIVEL'] < estoque_baixo_considerar,],
+        choicelist=['0 NEGATIVO URGENTE ENTRAR EM MAQUINA', '1 URGENTE ENTRAR EM MAQUINA', '2 ENTRAR EM MAQUINA',],
+        default=''
+    )
+
+    resultado = dt_demanda.to_dict(orient='records')
 
     if not resultado:
         return []
