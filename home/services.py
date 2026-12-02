@@ -2593,7 +2593,7 @@ def rateio_salario_adm_cp_ano_mes_a_mes():
 
 def get_tabela_precos():
     """Retorna tabela de preços dos produtos para vendas"""
-    resultado = PRODUTOS.coluna_estoque_abc().filter(
+    resultado = PRODUTOS.coluna_estoque_abc('C').filter(
         FORA_DE_LINHA='NAO', CHAVE_FAMILIA__in=(7767, 7766, 8378, 12441, 12819), DESENVOLVIMENTO='NAO',
         produtos_jobs_custos__CHAVE_JOB__in=(22, 25), produtos_jobs_custos__PRECO_ICMS18__gt=0,
     ).values('CODIGO', 'MULTIPLICIDADE', 'PESO_LIQUIDO', C=F('ESTOQUE_ABC'),

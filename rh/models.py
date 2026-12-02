@@ -1041,6 +1041,7 @@ class Salarios(BaseLogModel):
 
     data_as_ddmmyyyy.fget.short_description = 'Data'  # type:ignore
 
+    # TODO: converter para 210h (conferir outros locais). Deixar parametrizavel? vai mudar novamente para 200h em 12/27
     @property
     def salario_convertido(self):
         if self.modalidade == 'HORISTA':

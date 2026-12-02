@@ -52,7 +52,6 @@ class DashBoardPcp():
 
 # TODO: get_relatorio_xxx ou filter django
 # TODO: levar em consideração o espaço fisico dos racks e porta pallets?
-# TODO: campo em produtos com demanda manual e porcentagem de aviso? com campo de observação?
 # TODO: levar em consideração na demanda os orçamentos perdidos por falta (contar os itens excluidos)
 def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'Em Maquina'] | None, chave_analysis_produto: int | None = None, chave_grupo_produto: int | None = None) -> list | None:
     """Retorna a demanda a ser produzida com prioridades. Produtos de familia para vendas a demanda é calculada pelas
@@ -596,16 +595,26 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
         choicelist=[0, 100],
         default=dt_demanda['ESTOQUE_DISPONIVEL'] / demanda_considerar * 100
     )
-    dt_demanda['A_PRODUZIR_MAXIMO'] = np.where(dt_demanda['ESTOQUE_DISPONIVEL'] > dt_demanda['ESTOQUE_MAXIMO'], 0,
-                                               dt_demanda['ESTOQUE_MAXIMO'] - dt_demanda['ESTOQUE_DISPONIVEL'])
+    dt_demanda['A_PRODUZIR_MAXIMO'] = np.where(dt_demanda['ESTOQUE_DISPONIVEL'] > demanda_considerar, 0,
+                                               demanda_considerar - dt_demanda['ESTOQUE_DISPONIVEL'])
     dt_demanda['HORAS_UTEIS_PRODUCAO_MAXIMA'] = dt_demanda['A_PRODUZIR_MAXIMO'] * dt_demanda['HORAS_PRODUCAO']
     dt_demanda['STATUS_MAXIMO'] = np.select(
         condlist=[dt_demanda['ESTOQUE_DISPONIVEL'] < 0,
                   dt_demanda['DEMANDA_MAXIMA_DISPONIVEL'] <= estoque_critico_considerar,
                   dt_demanda['DEMANDA_MAXIMA_DISPONIVEL'] < estoque_baixo_considerar,],
         choicelist=['0 NEGATIVO URGENTE ENTRAR EM MAQUINA', '1 URGENTE ENTRAR EM MAQUINA', '2 ENTRAR EM MAQUINA',],
-        default=''
+        default=None  # type:ignore
     )
+
+    # Reordenar
+    dt_demanda['HORAS_UTEIS_ORDEM'] = np.where(dt_demanda['HORAS_UTEIS_PRODUCAO_MAXIMA'] > 0, 0, 1)
+    dt_demanda['DEMANDA_DISPONIVEL_ORDEM'] = np.where(dt_demanda['DEMANDA_MAXIMA_DISPONIVEL'] < 0, 0, 1)
+    dt_demanda['ESTOQUE_RESERVADO_ORDEM'] = np.where(dt_demanda['ESTOQUE_RESERVADO'] > 0, 0, 1)
+    dt_demanda = dt_demanda.sort_values(['STATUS_MAXIMO', 'HORAS_UTEIS_ORDEM', 'DEMANDA_DISPONIVEL_ORDEM',
+                                         'ESTOQUE_RESERVADO_ORDEM', 'P', 'DEMANDA_MAXIMA_DISPONIVEL',])
+    if chave_familia_produto == 7766:
+        if local == 'Em Maquina':
+            dt_demanda = dt_demanda.sort_values(['DEMANDA_MAXIMA_DISPONIVEL', 'P',], ascending=[False, False])
 
     resultado = dt_demanda.to_dict(orient='records')
 

@@ -90,6 +90,9 @@
                         <div>
                             <p class="fonte-cinza" style="background-color: var(--roxo-rentabilidade-2);">Estoque Excesso</p>
                         </div>
+                        <div>
+                            <p><span class="fonte-roxo">*</span>Demanda Manual<span class="fonte-roxo">*</span></p>
+                        </div>
                     </div>
                     <br>
 
@@ -110,25 +113,11 @@
                                     <tr class="{% cycle 'principal-azul-claro' 'principal-claro' %}">
                                         <td>{{ produto.ABC }}</td>
                                         <td>{{ produto.CODIGO }}<a target="_blank" href="{% url "dashboards:produto" produto.CPROD %}"> ⊕</a></td>
-                                        <td>{{ produto.A_PRODUZIR | floatformat:3 }} {{ produto.UNIDADE }}{% if produto.HORAS_UTEIS_PRODUCAO %} ({{ produto.HORAS_UTEIS_PRODUCAO | floatformat:2 }} h){% endif %}</td>
-                                        <td class="fonte-cinza" style="background-color: var({% if produto.STATUS == '0 NEGATIVO URGENTE ENTRAR EM MAQUINA' %}--roxo-rentabilidade{% elif produto.STATUS == '1 URGENTE ENTRAR EM MAQUINA' %}--vermelho-rentabilidade{% elif produto.STATUS == '2 ENTRAR EM MAQUINA' %}--amarelo-rentabilidade-2{% elif produto.ESTOQUE_DISPONIVEL > produto.QUANTIDADE_MEDIANA %}--roxo-rentabilidade-2{% else %}--verde-rentabilidade{% endif %});">
-                                            {{ produto.DEMANDA_DISPONIVEL | floatformat:2 }}% | {{ produto.ESTOQUE_DISPONIVEL | floatformat:3 }} {{ produto.UNIDADE }}
+                                        <td>{{ produto.A_PRODUZIR_MAXIMO | floatformat:3 }} {{ produto.UNIDADE }}{% if produto.HORAS_UTEIS_PRODUCAO_MAXIMA %} ({{ produto.HORAS_UTEIS_PRODUCAO_MAXIMA | floatformat:2 }} h){% endif %}</td>
+                                        <td class="fonte-cinza" style="background-color: var({% if produto.STATUS_MAXIMO == '0 NEGATIVO URGENTE ENTRAR EM MAQUINA' %}--roxo-rentabilidade{% elif produto.STATUS_MAXIMO == '1 URGENTE ENTRAR EM MAQUINA' %}--vermelho-rentabilidade{% elif produto.STATUS_MAXIMO == '2 ENTRAR EM MAQUINA' %}--amarelo-rentabilidade-2{% elif produto.ESTOQUE_MAXIMO == 0 and produto.ESTOQUE_DISPONIVEL > produto.QUANTIDADE_MEDIANA or produto.ESTOQUE_MAXIMO > 0 and produto.ESTOQUE_DISPONIVEL > produto.ESTOQUE_MAXIMO %}--roxo-rentabilidade-2{% else %}--verde-rentabilidade{% endif %});">
+                                            {{ produto.DEMANDA_MAXIMA_DISPONIVEL | floatformat:2 }}% | {{ produto.ESTOQUE_DISPONIVEL | floatformat:3 }} {{ produto.UNIDADE }}
                                         </td>
-                                        <td>de {{ produto.QUANTIDADE_MEDIANA | floatformat:3 }} {{ produto.UNIDADE }}</td>
-
-                                        {% comment %} <td>
-                                            <span class="azul-negrito">{{ produto.CODIGO }}</span><a target="_blank" href="{% url "dashboards:produto" produto.CPROD %}"> ⊕</a>
-                                            <br>
-                                            <span class="azul-negrito">Faltam:</span> {{ produto.A_PRODUZIR | floatformat:3 }} {{ produto.UNIDADE }}{% if produto.HORAS_UTEIS_PRODUCAO %} ({{ produto.HORAS_UTEIS_PRODUCAO | floatformat:2 }} horas){% endif %}
-                                            <br>
-                                            <span class="azul-negrito">Demanda:</span> {{ produto.QUANTIDADE_MEDIANA | floatformat:3 }} {{ produto.UNIDADE }}
-                                        </td>
-                                        <td class="fonte-cinza" style="background-color: var({% if produto.STATUS == '0 NEGATIVO URGENTE ENTRAR EM MAQUINA' %}--roxo-rentabilidade{% elif produto.STATUS == '1 URGENTE ENTRAR EM MAQUINA' %}--vermelho-rentabilidade{% elif produto.STATUS == '2 ENTRAR EM MAQUINA' %}--amarelo-rentabilidade-2{% elif produto.ESTOQUE_DISPONIVEL > produto.QUANTIDADE_MEDIANA %}--roxo-rentabilidade-2{% else %}--verde-rentabilidade{% endif %});">
-                                            {{ produto.DEMANDA_DISPONIVEL | floatformat:2 }}%
-                                            <br>
-                                            ({{ produto.ESTOQUE_DISPONIVEL | floatformat:3 }} {{ produto.UNIDADE }})
-                                        </td> {% endcomment %}
-
+                                        <td>de {% if produto.ESTOQUE_MAXIMO %}<span class="fonte-roxo">*</span>{{ produto.ESTOQUE_MAXIMO | floatformat:3 }}<span class="fonte-roxo">*</span>{% else %}{{ produto.QUANTIDADE_MEDIANA | floatformat:3 }}{% endif %} {{ produto.UNIDADE }}</td>
                                     </tr>
                                 {% endfor %}
                             </table>

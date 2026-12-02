@@ -1304,6 +1304,10 @@ def produto(request, chave_analysis: int):
     if not dt_mes_a_mes.empty:
         total_faturado = dt_mes_a_mes['QUANTIDADE'].sum()
         dt_mes_a_mes['DEMANDA'] = demanda['QUANTIDADE_MEDIANA']  # type:ignore
+        dt_mes_a_mes['ESTOQUE_DISPONIVEL'] = demanda['ESTOQUE_DISPONIVEL']  # type:ignore
+
+        if demanda['ESTOQUE_MAXIMO']:
+            dt_mes_a_mes['DEMANDA_REAL_MANUAL'] = demanda['ESTOQUE_MAXIMO']  # type:ignore
 
         # Familias que é pela entrada e não faturamento
         origem = 'Fataurado'
@@ -1314,11 +1318,25 @@ def produto(request, chave_analysis: int):
                                    text_auto=True, hover_name='ANO_MES',
                                    width=1100, hover_data={'ANO_MES': False, 'QUANTIDADE': ':,.3f', })
 
-        # Linha Meta
+        # Linha estoque disponivel
         grafico_mes_a_mes.add_trace(go.Scatter(
-            x=dt_mes_a_mes['ANO_MES'], y=dt_mes_a_mes['DEMANDA'], name='DEMANDA', mode='lines', line_color='black',
-            hovertemplate='%{x}<br><br> %{y:,.3f}<extra></extra>',  # opacity=0.4,
+            x=dt_mes_a_mes['ANO_MES'], y=dt_mes_a_mes['ESTOQUE_DISPONIVEL'], name='Estoque Disponivel', mode='lines',
+            line_color='lightgreen', hovertemplate='%{x}<br><br>Estoque Disponivel: %{y:,.3f}<extra></extra>',
         ))
+
+        # Linha demanda mediana
+        grafico_mes_a_mes.add_trace(go.Scatter(
+            x=dt_mes_a_mes['ANO_MES'], y=dt_mes_a_mes['DEMANDA'], name='Demanda Mediana', mode='lines',
+            line_color='black', hovertemplate='%{x}<br><br>Demanda Mediana %{y:,.3f}<extra></extra>',
+        ))
+
+        # Linha demanda manual
+        if demanda['ESTOQUE_MAXIMO']:
+            grafico_mes_a_mes.add_trace(go.Scatter(
+                x=dt_mes_a_mes['ANO_MES'], y=dt_mes_a_mes['DEMANDA_REAL_MANUAL'], name='Demanda Manual',
+                mode='lines', line_color='hotpink',
+                hovertemplate='%{x}<br><br>Demanda Manual %{y:,.3f}<extra></extra>',  # opacity=0.4,
+            ))
 
         grafico_mes_a_mes.update_layout(update_layout_kwargs)
         grafico_mes_a_mes.update_xaxes(type='category')
