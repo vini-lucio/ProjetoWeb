@@ -51,6 +51,8 @@ class DashBoardPcp():
 
 
 # TODO: get_relatorio_xxx ou filter django
+# TODO: levar em consideração ordens de compra com saldo de entrega em aberto na demanda de embalagem (semi acabado tbm?) (mostrar datas?)
+# TODO: campo para considerar o maior entre a demanda calculada e manual
 # TODO: levar em consideração o espaço fisico dos racks e porta pallets?
 # TODO: levar em consideração na demanda os orçamentos perdidos por falta (contar os itens excluidos)
 def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'Em Maquina'] | None, chave_analysis_produto: int | None = None, chave_grupo_produto: int | None = None) -> list | None:
