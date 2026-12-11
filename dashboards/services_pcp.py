@@ -51,7 +51,7 @@ class DashBoardPcp():
 
 
 # TODO: get_relatorio_xxx ou filter django
-# TODO: levar em consideração ordens de compra com saldo de entrega em aberto na demanda de embalagem (semi acabado tbm?) (mostrar datas?)
+# TODO: levar em consideração ordens de compra com saldo de entrega em aberto na demanda de embalagem (semi acabado tbm? incluir eletroduto, tubo e varao semiacabados) (mostrar datas?)
 # TODO: campo para considerar o maior entre a demanda calculada e manual
 # TODO: levar em consideração o espaço fisico dos racks e porta pallets?
 # TODO: levar em consideração na demanda os orçamentos perdidos por falta (contar os itens excluidos)
@@ -365,7 +365,7 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
                                     OR MED.QUANTIDADE = 0 THEN 1
                                     ELSE 0
                                 END
-                            ) >= 4
+                            ) >= 5
                         )
                         OR PERIODO.ESTRATEGICO = 'ESTRATEGICO' THEN 0
                         ELSE MEDIAN(MED.QUANTIDADE)
@@ -570,6 +570,9 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
 
     resultado = executar_oracle(sql, exportar_cabecalho=True, chave_familia_produto=chave_familia_produto)
 
+    if not resultado:
+        return []
+
     # Calculo de demanda quando definido maxima
     dt_demanda_padrao = pd.DataFrame(resultado)
 
@@ -580,9 +583,19 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
     )
     if chave_analysis_produto:
         produtos = produtos.filter(chave_analysis=chave_analysis_produto)
+        if not produtos:
+            produtos = [{'CPROD': 0, 'ESTOQUE_MAXIMO': 0,
+                         'ESTOQUE_BAIXO_PERCENTUAL': 0, 'ESTOQUE_CRITICO_PERCENTUAL': 0}]
     dt_produtos = pd.DataFrame(produtos).apply(pd.to_numeric)
 
     dt_demanda = pd.merge(dt_demanda_padrao, dt_produtos, 'left', 'CPROD')
+
+    # fillna troca o que está como None, substituir nan por 0 por coluna
+    dt_demanda.loc[dt_demanda['ESTOQUE_MAXIMO'] != dt_demanda['ESTOQUE_MAXIMO'], 'ESTOQUE_MAXIMO'] = 0
+    dt_demanda.loc[dt_demanda['ESTOQUE_BAIXO_PERCENTUAL'] !=
+                   dt_demanda['ESTOQUE_BAIXO_PERCENTUAL'], 'ESTOQUE_BAIXO_PERCENTUAL'] = 0
+    dt_demanda.loc[dt_demanda['ESTOQUE_CRITICO_PERCENTUAL'] !=
+                   dt_demanda['ESTOQUE_CRITICO_PERCENTUAL'], 'ESTOQUE_CRITICO_PERCENTUAL'] = 0
 
     demanda_considerar = np.where(dt_demanda['ESTOQUE_MAXIMO'] > 0, dt_demanda['ESTOQUE_MAXIMO'],
                                   dt_demanda['QUANTIDADE_MEDIANA'])
@@ -619,9 +632,6 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
             dt_demanda = dt_demanda.sort_values(['DEMANDA_MAXIMA_DISPONIVEL', 'P',], ascending=[False, False])
 
     resultado = dt_demanda.to_dict(orient='records')
-
-    if not resultado:
-        return []
 
     return resultado
 

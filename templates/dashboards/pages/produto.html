@@ -47,7 +47,7 @@
                             </div>
                             <div>
                                 <p class="fonte-verde">Demanda</p>
-                                <p>{% if demanda.ESTOQUE_MAXIMO %}<span class="fonte-roxo">*</span>{{ demanda.ESTOQUE_MAXIMO | floatformat:3 }}<span class="fonte-roxo">*</span>{% else %}{{ demanda.QUANTIDADE_MEDIANA | floatformat:3 }}{% endif %} {{ demanda.UNIDADE }}</p>
+                                <p>{% if demanda.ESTOQUE_MAXIMO %}<span class="fonte-roxo">*{{ demanda.ESTOQUE_MAXIMO | floatformat:3 }}*</span>{% else %}{{ demanda.QUANTIDADE_MEDIANA | floatformat:3 }}{% endif %} {{ demanda.UNIDADE }}</p>
                             </div>
                             <div>
                                 <p class="fonte-verde">Demanda Disponivel</p>
