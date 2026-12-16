@@ -1,0 +1,40 @@
+{% extends "rh/base.html" %}
+
+{% block conteudo %}
+
+    <section class="principal">
+
+        <div class="link-conteudo">
+            <div class="titulo">
+                <h1>{{ titulo_pagina }}</h1>
+            </div>
+
+            <form id="form" method="POST" action="{% url 'rh:migrar-horarios' %}">
+                <p>Migra todos os funcionarios ativos do Job e horario selecionados para o horario novo.</p>
+                {% csrf_token %}
+                <div class="grid-simples link-conteudo">
+                    {{ formulario.as_p }}
+                </div>
+                <h3 class="fonte-vermelho">ATENÇÃO! APLICAR É IRREVERSIVEL</h3>
+                <button class="botao" name="alterar-submit" type="submit">Alterar</button>
+            </form>
+        </div>
+
+        <div class="link-conteudo">
+
+            {% if erros %}
+                <p>{{ erros }}</p>
+            {% endif %}
+
+            {% if funcionarios_alterados %}
+                <p>Funcionarios Alterados:</p>
+                {% for funcionario in funcionarios_alterados %}
+                    <p>{{ funcionario.nome }}</p>
+                {% endfor %}
+            {% endif %}
+
+        </div>
+
+    </section>
+
+{% endblock conteudo %}

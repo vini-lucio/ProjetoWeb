@@ -1,10 +1,12 @@
+from typing import Dict
 from django.shortcuts import render
 from django.contrib.auth.decorators import user_passes_test
 from django.views.generic import ListView, DetailView
 from django.utils.decorators import method_decorator
-from rh.models import Funcionarios, Ferias, Dependentes
-from rh.forms import ReciboValeTransporteForm, FeriasEmAbertoForm, DependentesIrForm
+from rh.models import Funcionarios, Ferias, Dependentes, HorariosFuncionarios
+from rh.forms import ReciboValeTransporteForm, FeriasEmAbertoForm, DependentesIrForm, MigrarHorariosForm
 from rh_relatorios.models import FuncionariosSalarioFuncaoAtual
+import datetime
 
 
 @user_passes_test(lambda usuario: usuario.has_perm('rh.view_funcionarios'), login_url='/admin/login/')
@@ -13,6 +15,55 @@ def index(request):
     É necessario ter o direito de visualizar funcionarios."""
     titulo_pagina = 'RH'
     return render(request, 'rh/pages/index.html', {'titulo_pagina': titulo_pagina})
+
+
+@user_passes_test(lambda usuario: usuario.has_perm('rh.alter_funcionarios'), login_url='/admin/login/')
+def migrar_horarios(request):
+    """Retorna pagina de migração de horarios.
+    É necessario ter o direito de alterar funcionarios."""
+    titulo_pagina = 'Migrar Horarios'
+
+    contexto: Dict = {'titulo_pagina': titulo_pagina, }
+
+    formulario = MigrarHorariosForm()
+
+    if request.method == 'POST' and request.POST:
+        formulario = MigrarHorariosForm(request.POST)
+        if formulario.is_valid():
+            if 'alterar-submit' in request.POST:
+                job = formulario.cleaned_data.get('job')
+                horario_atual = formulario.cleaned_data.get('horario_atual')
+                horario_novo = formulario.cleaned_data.get('horario_novo')
+                dias_novo = formulario.cleaned_data.get('dias_novo')
+                data_inicio = formulario.cleaned_data.get('data_inicio')
+
+                data_fim = data_inicio - datetime.timedelta(days=1)  # type:ignore
+
+                funcionarios = list(Funcionarios.filter_ativos().filter(
+                    job=job, horariosfuncionarios__data_fim__isnull=True, horariosfuncionarios__horario=horario_atual,
+                ).distinct())
+
+                horarios_atuais = HorariosFuncionarios.objects.filter(
+                    funcionario__in=funcionarios, data_fim__isnull=True, horario=horario_atual,
+                ).all()
+
+                horarios_atuais.update(data_fim=data_fim)
+                for funcionario in funcionarios:
+                    novo_horario = HorariosFuncionarios.objects.create(
+                        funcionario=funcionario,
+                        horario=horario_novo,
+                        dias=dias_novo,
+                        data_inicio=data_inicio,
+                        data_fim=None,
+                    )
+                    novo_horario.clean()
+                    novo_horario.save()
+
+                contexto.update({'funcionarios_alterados': funcionarios, })
+
+    contexto.update({'formulario': formulario, })
+
+    return render(request, 'rh/pages/migrar-horarios.html', contexto)
 
 
 @method_decorator(user_passes_test(lambda usuario: usuario.has_perm('rh.view_valetransportesfuncionarios'), login_url='/admin/login/'), name='dispatch')

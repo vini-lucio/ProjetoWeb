@@ -365,7 +365,7 @@ def demanda_produtos(chave_familia_produto: int, local: Literal['Em Estoque', 'E
                                     OR MED.QUANTIDADE = 0 THEN 1
                                     ELSE 0
                                 END
-                            ) >= 5
+                            ) >= 6
                         )
                         OR PERIODO.ESTRATEGICO = 'ESTRATEGICO' THEN 0
                         ELSE MEDIAN(MED.QUANTIDADE)
